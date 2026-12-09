@@ -424,32 +424,26 @@ The data cannot answer these. They are what I would want to look at next.
 ```
 .
 ├── README.md
-├── .gitignore                                   # keeps the data cache and local settings out
-├── Iowa Liquor Tactical Dashboard.pbip          # Power BI project (open this)
-├── Iowa Liquor Tactical Dashboard.Report/       # report pages and visuals
-├── Iowa Liquor Tactical Dashboard.SemanticModel/  # model: tables, relationships, measures
-├── Iowa Liquor Tactical Dashboard.pdf           # export of the pages
-├── Iowa_Territory_Review_IBCS_Dark_theme.json   # report theme
-├── data/
-│   └── p10_items_with_two_categories.csv        # profiling output: the 35 items booked under two categories
-├── dax/
-│   └── iowa_territory_review_measures.txt       # all 74 measures with descriptions, plus the DAX tables
-├── powerquery/
-│   └── power_query_steps.m                      # Power Query for the three BigQuery tables
-├── images/                                      # page screenshots
-└── sql/
+├── Iowa Liquor Tactical Dashboard.pbip              # Power BI project file (open this)
+├── Iowa Liquor Tactical Dashboard.Report/           # report pages, visuals and the theme
+├── Iowa Liquor Tactical Dashboard.SemanticModel/    # model: tables, relationships, measures
+├── Iowa Liquor Tactical Dashboard.pdf               # export of the pages
+├── DAX and Power Query/
+│   ├── iowa_territory_review_measures.txt           # all 74 measures with descriptions, plus the DAX tables
+│   └── power_query_steps.m                          # Power Query for the three BigQuery tables
+└── SQL/
     ├── 01_dim_store.sql
     ├── 02_dim_item.sql
     ├── 03_fact_sales.sql
     └── 04_validation_queries.sql
 ```
 
-**The `.pbip` does not contain the data.** Power BI keeps imported data in a cache that is not committed, so the report needs the three tables in a BigQuery project you can read. Everything below runs in the BigQuery web console and Power BI Desktop, with no command line.
+**The `.pbip` does not contain the data.** Power BI keeps imported data in a local cache that is not in this repository, so the report needs the three tables in a BigQuery project you can read. Everything below runs in the BigQuery web console and Power BI Desktop, with no command line.
 
 1. **Create the dataset.** In the BigQuery console, create a dataset called `iowa_tactical` in your project, with location **US** (the public table is in the US).
-2. **Build the snapshot tables.** In `sql/01` to `sql/04`, replace `lucky-wonder-509711-c4` with your project ID. Run `01_dim_store.sql`, `02_dim_item.sql` and `03_fact_sales.sql`, in any order. BigQuery shows how much data a query will read before you run it; these stay far inside the free 1 TB of queries a month.
+2. **Build the snapshot tables.** In the four files in `SQL/`, replace `lucky-wonder-509711-c4` with your project ID. Run `01_dim_store.sql`, `02_dim_item.sql` and `03_fact_sales.sql`, in any order. BigQuery shows how much data a query will read before you run it; these stay far inside the free 1 TB of queries a month.
 3. **Validate.** Run the queries in `04_validation_queries.sql`. Each one states the result to expect, and with the fixed window the results match exactly.
-4. **Open the report.** Open `Iowa Liquor Tactical Dashboard.pbip` in Power BI Desktop. The headers, tiles and takeaways use the **HTML Content** custom visual from AppSource; if Power BI asks for it, add it through "Get more visuals". In Power Query, change the project name in the first navigation step of `fact_sales`, `dim_store` and `dim_item` to your own, then refresh.
+4. **Open the report.** Open `Iowa Liquor Tactical Dashboard.pbip` in Power BI Desktop. The headers, tiles and takeaways use the **HTML Content** custom visual from AppSource; if Power BI asks for it, add it through "Get more visuals". In Power Query, change the project name in the first navigation step of `fact_sales`, `dim_store` and `dim_item` to your own (the same steps are in `DAX and Power Query/power_query_steps.m`), then refresh.
 5. **Check the model.** Compare with section 10: net sales $295,549,905.84 in total and $25,584,995.39 for 2026.
 
 To use a later window, change the end date in `01` to `03` (it appears four times); the expected values and date windows in `04` would no longer apply. The measures find the latest date on their own, but the text measures assume the year in progress is 2026; the hidden Year slicer on each page would need to point at the new year.
