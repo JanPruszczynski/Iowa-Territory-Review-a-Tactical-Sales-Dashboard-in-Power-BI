@@ -253,9 +253,9 @@ dim_date  1 ──── * fact_sales * ──── 1  dim_store
 | `View Gap By` | Field parameter: Family, Category, County |
 | `Measures Table` | All 74 measures |
 
-Power Query only navigates to the three BigQuery tables and adds the display columns listed in rule 7 (`powerquery/power_query_steps.m`).
+Power Query only navigates to the three BigQuery tables and adds the display columns listed in rule 7 (`DAX and Power Query/power_query_steps.m`).
 
-**Measures** (74, every one with a description in the model; full code in [`dax/iowa_territory_review_measures.txt`](dax/iowa_territory_review_measures.txt))
+**Measures** (74, every one with a description in the model; full code in [`iowa_territory_review_measures.txt`](DAX%20and%20Power%20Query/iowa_territory_review_measures.txt)
 
 | Folder | Count | What is in it |
 |---|---|---|
@@ -329,7 +329,7 @@ Two examples from the Falling table:
 
 Every calculation measure was checked against a value calculated separately, and the expected value was written down before the check ran. The text and tile measures were then read against the same values.
 
-**Snapshot tables in BigQuery** (`sql/04_validation_queries.sql`)
+**Snapshot tables in BigQuery** (`SQL/04_validation_queries.sql.`)
 
 | Check | Expected | Observed |
 |---|---|---|
@@ -368,7 +368,7 @@ Differences of $1 come from rounding per group in the SQL totals.
 - All 74 measures have a description and none is in an error state.
 - No duplicate keys in any table, no orphan keys, no blank dates, amounts, counties or families. Every store with sales has an account status.
 - Fourteen reconciliations come out at exactly zero for All Iowa, Polk, Benton and Linn + Johnson, among them: actual − target = variance; family, county and month variances sum to the total; monthly targets sum to the full-year target; the bridge steps sum to the latest 12 months; active = falling + growing + new (2,249 = 1,500 + 550 + 199); prior active = falling + growing + lost (2,156 = 1,500 + 550 + 106); store shares sum to 100%.
-- Yearly totals, family actuals and targets, and store 2633's months below last year (7 of 12) match independent BigQuery queries (Q1 to Q3 in `sql/04_validation_queries.sql`). Q4 and Q5 in the same file recompute the rolling 12-month account figures and the ten largest store declines from the table above.
+- Yearly totals, family actuals and targets, and store 2633's months below last year (7 of 12) match independent BigQuery queries (Q1 to Q3 in `SQL/04_validation_queries.sql.`). Q4 and Q5 in the same file recompute the rolling 12-month account figures and the ten largest store declines from the table above.
 
 **Things that look odd but are correct**
 
@@ -454,12 +454,12 @@ To use a later window, change the end date in `01` to `03` (it appears four time
 
 ## Appendix A: SQL
 
-The three snapshot queries and all validation queries are in the [`sql/`](sql/) folder:
+The three snapshot queries and all validation queries are in the [`SQL/`](SQL/) folder:
 
-- [`01_dim_store.sql`](sql/01_dim_store.sql): one row per store, latest name, county filled from all vendors' rows
-- [`02_dim_item.sql`](sql/02_dim_item.sql): one row per item, latest description and category, product family
-- [`03_fact_sales.sql`](sql/03_fact_sales.sql): every Diageo invoice line in the window
-- [`04_validation_queries.sql`](sql/04_validation_queries.sql): snapshot checks and the final reconciliation, each with its expected result
+- [`01_dim_store.sql`](SQL/01_dim_store.sql): one row per store, latest name, county filled from all vendors' rows
+- [`02_dim_item.sql`](SQL/02_dim_item.sql): one row per item, latest description and category, product family
+- [`03_fact_sales.sql`](SQL/03_fact_sales.sql): every Diageo invoice line in the window
+- [`04_validation_queries.sql`](SQL/04_validation_queries.sql): snapshot checks and the final reconciliation, each with its expected result
 
 ---
 
