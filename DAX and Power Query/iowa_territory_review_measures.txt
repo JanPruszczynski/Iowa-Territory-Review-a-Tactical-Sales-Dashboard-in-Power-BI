@@ -1,0 +1,1276 @@
+Iowa Territory Review: all DAX measures
+Table: 'Measures Table' (74 measures). Every measure has the description shown above it, as stored in the model.
+Measures in the HTML folder return HTML or SVG text for the HTML Content visual or for Image URL table columns.
+All number formatting inside text measures uses FORMAT(..., "en-US") so the result does not depend on the computer's locale.
+
+====================================================================================================
+FOLDER: Sales & Target  (19 measures)
+====================================================================================================
+
+// Diageo sales to Iowa stores in USD, net of returns (return lines are negative rows in fact_sales and are kept).
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales =
+SUM(fact_sales[sale_dollars])
+
+// Net Sales for the same dates one year earlier (SAMEPERIODLASTYEAR on the marked date table). Blank for 2023 because 2022 is not loaded.
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales LY =
+CALCULATE(
+    [Net Sales],
+    SAMEPERIODLASTYEAR(dim_date[Date])
+)
+
+// Growth over last year built into the sales target: 3% (Stage 1 decision). Change it here and every target measure follows.
+// Format string: 0.0%
+Target Growth % =
+0.03
+
+// Sales target = Net Sales LY x (1 + Target Growth %) for the selected dates, stores and items. Covers the whole selected period, including months after the last sale (e.g. full-year 2026). Blank where there were no sales last year.
+// Format string: \$#,0;(\$#,0);\$#,0
+Sales Target =
+VAR SalesLY = [Net Sales LY]
+RETURN
+    IF(
+        NOT ISBLANK(SalesLY),
+        SalesLY * (1 + [Target Growth %])
+    )
+
+// Latest invoice date in the whole data set (30 Apr 2026), ignoring all filters. The dashboard's 'data as of' date.
+// Format string: yyyy-mm-dd
+Last Sales Date =
+CALCULATE(
+    MAX(fact_sales[date]),
+    REMOVEFILTERS()
+)
+
+// Sales Target counted only up to the Last Sales Date, so a running period (e.g. 2026) is compared with the target for the dates that have actuals, not the full year.
+// Format string: \$#,0;(\$#,0);\$#,0
+Sales Target to Date =
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    CALCULATE(
+        [Sales Target],
+        KEEPFILTERS(dim_date[Date] <= AsOfDate)
+    )
+
+// Net Sales minus Sales Target to Date. Negative = behind target. Blank where there is no target (2023, no sales last year) or no actuals yet (after the Last Sales Date).
+// Format string: \+\$#,0;-\$#,0;\$#,0
+Variance to Target =
+VAR TargetToDate = [Sales Target to Date]
+RETURN
+    IF(
+        NOT ISBLANK(TargetToDate),
+        [Net Sales] - TargetToDate
+    )
+
+// Variance to Target as a share of Sales Target to Date. -5% = sales 5% below target so far.
+// Format string: +0.0%;-0.0%;0.0%
+Variance to Target % =
+DIVIDE([Variance to Target], [Sales Target to Date])
+
+// Running total of Net Sales from 1 January of the selected year. Blank for periods after the Last Sales Date, so a cumulative line stops at April 2026 instead of running flat.
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales YTD =
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    IF(
+        MIN(dim_date[Date]) <= AsOfDate,
+        TOTALYTD([Net Sales], dim_date[Date])
+    )
+
+// Running total of Sales Target from 1 January of the selected year; continues to December so the cumulative target line shows the whole year.
+// Format string: \$#,0;(\$#,0);\$#,0
+Sales Target YTD =
+TOTALYTD([Sales Target], dim_date[Date])
+
+// Sales Target for the whole selected year, regardless of any month filter. Use with a single year selected.
+// Format string: \$#,0;(\$#,0);\$#,0
+Full Year Target =
+CALCULATE(
+    [Sales Target],
+    REMOVEFILTERS(dim_date),
+    VALUES(dim_date[Year])
+)
+
+// Net Sales for the whole selected year so far, regardless of any month filter. Use with a single year selected.
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales Year So Far =
+CALCULATE(
+    [Net Sales],
+    REMOVEFILTERS(dim_date),
+    VALUES(dim_date[Year])
+)
+
+// Sales still needed in the selected year to reach the Full Year Target. Use with a single year selected.
+// Format string: \$#,0;(\$#,0);\$#,0
+Remaining to Target =
+[Full Year Target] - [Net Sales Year So Far]
+
+// Last year's Net Sales for the months of the selected year that come after the Last Sales Date (for 2026: May to Dec 2025). Blank for completed years.
+// Format string: \$#,0;(\$#,0);\$#,0
+Rest of Year Sales LY =
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    CALCULATE(
+        [Net Sales LY],
+        REMOVEFILTERS(dim_date),
+        VALUES(dim_date[Year]),
+        dim_date[Date] > AsOfDate
+    )
+
+// How far above last year the remaining months must run to reach the Full Year Target (Remaining to Target / Rest of Year Sales LY - 1). Accounts for seasonality by comparing with the same months last year. Blank for completed years.
+// Format string: +0.0%;-0.0%;0.0%
+Required Growth Rest of Year =
+VAR Ratio = DIVIDE([Remaining to Target], [Rest of Year Sales LY])
+RETURN
+    IF(NOT ISBLANK(Ratio), Ratio - 1)
+
+// Net Sales as a share of Sales Target to Date. 100% = exactly on target so far.
+// Format string: 0.0%
+Target Achievement % =
+DIVIDE([Net Sales], [Sales Target to Date])
+
+// Net Sales LY cut off at the same point of the year as the Last Sales Date (for 2026: Jan to Apr 2025).
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales LY to Date =
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    CALCULATE(
+        [Net Sales LY],
+        KEEPFILTERS(dim_date[Date] <= AsOfDate)
+    )
+
+// Growth of Net Sales vs the same part of last year, up to the Last Sales Date.
+// Format string: +0.0%;-0.0%;0.0%
+Sales Growth vs LY to Date =
+VAR LYToDate = [Net Sales LY to Date]
+RETURN
+    IF(NOT ISBLANK(LYToDate), DIVIDE([Net Sales], LYToDate) - 1)
+
+// Cumulative sales path needed to finish the year on target: sales so far plus last year's sales of each later month raised by Required Growth Rest of Year. Starts at the Last Sales Date and ends exactly on the Full Year Target. Used as the dashed line on the pace chart.
+// Format string: \$#,0;(\$#,0);\$#,0
+Required Path YTD =
+VAR AsOfDate = [Last Sales Date]
+VAR PeriodEnd = MAX(dim_date[Date])
+VAR SalesSoFar = [Net Sales Year So Far]
+VAR Growth = [Required Growth Rest of Year]
+VAR LYAfterAsOf =
+    CALCULATE(
+        [Net Sales LY],
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], AsOfDate + 1, PeriodEnd)
+    )
+RETURN
+    IF(
+        NOT ISBLANK(Growth) && PeriodEnd >= AsOfDate,
+        SalesSoFar + LYAfterAsOf * (1 + Growth)
+    )
+
+====================================================================================================
+FOLDER: Accounts  (18 measures)
+====================================================================================================
+
+// Last day of the rolling 12-month account window: the earlier of the end of the selected period and the Last Sales Date. With 2026 selected = 30 Apr 2026.
+// Format string: yyyy-mm-dd
+Account Window End =
+VAR SelectedEnd = MAX(dim_date[Date])
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    MIN(SelectedEnd, AsOfDate)
+
+// Net Sales in the rolling 12 months ending on Account Window End (2026: 1 May 2025 to 30 Apr 2026).
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales R12M =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+RETURN
+    CALCULATE(
+        [Net Sales],
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd)
+    )
+
+// Net Sales in the 12 months before the current account window (2026: 1 May 2024 to 30 Apr 2025).
+// Format string: \$#,0;(\$#,0);\$#,0
+Net Sales Prior R12M =
+VAR WindowEnd = EDATE([Account Window End], -12)
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+RETURN
+    CALCULATE(
+        [Net Sales],
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd)
+    )
+
+// Stores with at least one purchase line (sale_dollars > 0) in the rolling 12-month window ending on Account Window End.
+// Format string: #,0
+Active Accounts =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+RETURN
+    CALCULATE(
+        DISTINCTCOUNT(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+
+// Stores with at least one purchase line (sale_dollars > 0) in the 12 months before the current account window.
+// Format string: #,0
+Active Accounts Prior =
+VAR WindowEnd = EDATE([Account Window End], -12)
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+RETURN
+    CALCULATE(
+        DISTINCTCOUNT(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+
+// Stores that bought in the current rolling 12-month window but not in the prior 12 months. Needs 24 months of data: reliable only for window ends from Dec 2024 onward.
+// Format string: #,0
+New Accounts =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+VAR PriorEnd = EDATE(WindowEnd, -12)
+VAR PriorStart = EDATE(PriorEnd, -12) + 1
+VAR CurrentStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR PriorStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], PriorStart, PriorEnd),
+        fact_sales[sale_dollars] > 0
+    )
+RETURN
+    COUNTROWS(EXCEPT(CurrentStores, PriorStores))
+
+// Stores that bought in the prior 12 months but not in the current rolling 12-month window. Needs 24 months of data: reliable only for window ends from Dec 2024 onward.
+// Format string: #,0
+Lost Accounts =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+VAR PriorEnd = EDATE(WindowEnd, -12)
+VAR PriorStart = EDATE(PriorEnd, -12) + 1
+VAR CurrentStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR PriorStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], PriorStart, PriorEnd),
+        fact_sales[sale_dollars] > 0
+    )
+RETURN
+    COUNTROWS(EXCEPT(PriorStores, CurrentStores))
+
+// Net Sales that the Lost Accounts generated in the prior 12-month window, i.e. the business that has gone. Reliable only for window ends from Dec 2024 onward.
+// Format string: \$#,0;(\$#,0);\$#,0
+Lost Accounts Prior Sales =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+VAR PriorEnd = EDATE(WindowEnd, -12)
+VAR PriorStart = EDATE(PriorEnd, -12) + 1
+VAR CurrentStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR PriorStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], PriorStart, PriorEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR LostStores = EXCEPT(PriorStores, CurrentStores)
+RETURN
+    CALCULATE(
+        [Net Sales],
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], PriorStart, PriorEnd),
+        LostStores
+    )
+
+// Net Sales that the New Accounts generated in the current rolling 12-month window. Reliable only for window ends from Dec 2024 onward.
+// Format string: \$#,0;(\$#,0);\$#,0
+New Accounts Sales =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+VAR PriorEnd = EDATE(WindowEnd, -12)
+VAR PriorStart = EDATE(PriorEnd, -12) + 1
+VAR CurrentStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR PriorStores =
+    CALCULATETABLE(
+        VALUES(fact_sales[store_number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], PriorStart, PriorEnd),
+        fact_sales[sale_dollars] > 0
+    )
+VAR NewStores = EXCEPT(CurrentStores, PriorStores)
+RETURN
+    CALCULATE(
+        [Net Sales],
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd),
+        NewStores
+    )
+
+// Average Net Sales per active store in the current rolling 12-month window.
+// Format string: \$#,0;(\$#,0);\$#,0
+Sales per Active Account =
+DIVIDE([Net Sales R12M], [Active Accounts])
+
+// Average Net Sales per active store in the 12 months before the current account window.
+// Format string: \$#,0;(\$#,0);\$#,0
+Sales per Active Account Prior =
+DIVIDE([Net Sales Prior R12M], [Active Accounts Prior])
+
+// Net Sales in the current rolling 12-month window from stores that also bought in the prior 12 months (Net Sales R12M minus New Accounts Sales). Includes return-only lines of non-active stores, a negligible amount.
+// Format string: \$#,0;(\$#,0);\$#,0
+Retained Accounts Sales =
+[Net Sales R12M] - [New Accounts Sales]
+
+// Net Sales in the prior 12-month window from stores that still bought in the current window (Net Sales Prior R12M minus Lost Accounts Prior Sales).
+// Format string: \$#,0;(\$#,0);\$#,0
+Retained Accounts Sales Prior =
+[Net Sales Prior R12M] - [Lost Accounts Prior Sales]
+
+// Change in Net Sales between the current rolling 12-month window and the prior 12 months. Per store in a table: which accounts are buying more or less.
+// Format string: \+\$#,0;-\$#,0;\$#,0
+Account Sales Change =
+[Net Sales R12M] - [Net Sales Prior R12M]
+
+// Account Sales Change as a share of Net Sales Prior R12M.
+// Format string: +0.0%;-0.0%;0.0%
+Account Sales Change % =
+DIVIDE([Account Sales Change], [Net Sales Prior R12M])
+
+// Status of one store for the rolling 12-month windows: Growing or Falling (bought in both windows; by the sign of Account Sales Change), New (current window only) or Lost (prior window only). Blank on total rows.
+Account Status =
+VAR IsCurrent = [Active Accounts] > 0
+VAR IsPrior = [Active Accounts Prior] > 0
+RETURN
+    IF(
+        HASONEVALUE(dim_store[store_number]),
+        SWITCH(
+            TRUE(),
+            IsCurrent && IsPrior && [Account Sales Change] >= 0, "Growing",
+            IsCurrent && IsPrior, "Falling",
+            IsCurrent, "New",
+            IsPrior, "Lost"
+        )
+    )
+
+// Value of each step of the account bridge waterfall: prior 12 months' sales, minus lost accounts' prior sales, plus new accounts' sales, plus the retained accounts' change. The waterfall total equals Net Sales R12M.
+// Dynamic format string: IF(SELECTEDVALUE('Account Bridge Steps'[Step Order]) IN {2, 3, 4}, "\+\$#,0;-\$#,0;\$#,0", "\$#,0;-\$#,0;\$#,0")
+Account Bridge Value =
+SWITCH(
+    SELECTEDVALUE('Account Bridge Steps'[Step Order]),
+    1, [Net Sales Prior R12M],
+    2, -[Lost Accounts Prior Sales],
+    3, [New Accounts Sales],
+    4, [Retained Accounts Sales] - [Retained Accounts Sales Prior]
+)
+
+// Value-axis start for the account bridge waterfall: one bridge span below the lowest level the bridge passes through (prior, after lost, after new, current), rounded down to a round number. Set with fx on the axis minimum so the changes stay visible for any territory.
+// Format string: \$#,0
+Account Bridge Axis Start =
+VAR PriorSales = [Net Sales Prior R12M]
+VAR AfterLost = PriorSales - [Lost Accounts Prior Sales]
+VAR AfterNew = AfterLost + [New Accounts Sales]
+VAR CurrentSales = [Net Sales R12M]
+VAR Lowest = MIN(MIN(PriorSales, AfterLost), MIN(AfterNew, CurrentSales))
+VAR Highest = MAX(MAX(PriorSales, AfterLost), MAX(AfterNew, CurrentSales))
+VAR Span = Highest - Lowest
+VAR Step = IF(Span > 0, POWER(10, INT(LOG10(Span))), 1)
+RETURN
+    MAX(0, FLOOR(Lowest - Span, Step))
+
+====================================================================================================
+FOLDER: Store  (5 measures)
+====================================================================================================
+
+// Date of the latest real purchase (sale_dollars > 0) for the selected store(s), ignoring the date filters.
+// Format string: d mmm yyyy
+Last Order Date =
+CALCULATE(
+    MAX(fact_sales[date]),
+    REMOVEFILTERS(dim_date),
+    fact_sales[sale_dollars] > 0
+)
+
+// Days between the Last Order Date and the data cut-off (Last Sales Date, 30 Apr 2026), not today's date.
+// Format string: #,0
+Days Since Last Order =
+VAR LastOrder = [Last Order Date]
+RETURN
+    IF(NOT ISBLANK(LastOrder), DATEDIFF(LastOrder, [Last Sales Date], DAY))
+
+// Store's rolling 12-month sales as a share of the selected territory's (County slicer kept; only the single-store filter removed).
+// Format string: 0.0%
+Share of Territory Sales =
+DIVIDE(
+    [Net Sales R12M],
+    CALCULATE([Net Sales R12M], REMOVEFILTERS(dim_store[store_number], dim_store[store_name]))
+)
+
+// Rank of the selected store by Net Sales R12M among the stores of the selected territory (1 = largest).
+// Format string: #,0
+Store Sales Rank =
+VAR StoreList =
+    CALCULATETABLE(
+        VALUES(dim_store[store_number]),
+        REMOVEFILTERS(dim_store[store_number], dim_store[store_name])
+    )
+RETURN
+    IF(
+        HASONEVALUE(dim_store[store_number]),
+        RANKX(StoreList, [Net Sales R12M], , DESC, Skip)
+    )
+
+// 1 for the 12 months of the account window (May 2025 to Apr 2026), 0 otherwise. Visual-level filter for the Store detail monthly chart, which ignores the Year slicer.
+// Format string: 0
+Store Chart Month Flag =
+VAR AsOfDate = [Last Sales Date]
+RETURN
+    IF(MAX(dim_date[Date]) > EDATE(AsOfDate, -12) && MIN(dim_date[Date]) <= AsOfDate, 1, 0)
+
+====================================================================================================
+FOLDER: HTML  (32 measures)
+====================================================================================================
+
+// Name of the selected territory for headers: 'All Iowa' with no county selected, 'Polk County' for one, a list for up to three, otherwise 'N counties'.
+Territory Label =
+VAR Counties = VALUES(dim_store[County Name])
+VAR CountyCount = COUNTROWS(Counties)
+RETURN
+    SWITCH(
+        TRUE(),
+        NOT ISFILTERED(dim_store[County Name]), "All Iowa",
+        CountyCount = 1, SELECTEDVALUE(dim_store[County Name]) & " County",
+        CountyCount <= 3, CONCATENATEX(Counties, dim_store[County Name], ", ", dim_store[County Name], ASC) & " counties",
+        CountyCount & " counties"
+    )
+
+// One-sentence verdict for the Pace page header: gap to target so far and the growth the rest of the year needs.
+Pace Verdict =
+VAR Gap = [Variance to Target]
+VAR Growth = [Required Growth Rest of Year]
+VAR MonthsDone = MONTH([Last Sales Date])
+VAR GapText = IF(ABS(Gap) >= 999500, FORMAT(ABS(Gap) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(Gap) / 1000, "$#,0", "en-US") & "K")
+VAR Position = IF(Gap < 0, " behind", " ahead of")
+RETURN
+    SWITCH(
+        TRUE(),
+        ISBLANK(Gap), "No target for this selection.",
+        ISBLANK(Growth), GapText & Position & " target for the full year.",
+        GapText & Position & " target after " & MonthsDone & " months; the rest of the year must run "
+            & FORMAT(ABS(Growth), "0.0%", "en-US") & IF(Growth >= 0, " above", " below")
+            & " last year to finish on target."
+    )
+
+// HTML tile: Net Sales year to date vs target to date, with an IBCS-style mini bullet bar (scale 0 to 110% of target; bands under 90, 90 to 100, over 100%; white tick = target).
+Tile Net Sales YTD =
+VAR Actual = [Net Sales Year So Far]
+VAR TargetToDate = [Sales Target to Date]
+VAR Achievement = DIVIDE(Actual, TargetToDate)
+VAR W = 260
+VAR X90 = W * 0.9 / 1.1
+VAR X100 = W / 1.1
+VAR XBar = MAX(0, MIN(W, W * Achievement / 1.1))
+VAR PeriodText =
+    IF(
+        ISBLANK([Rest of Year Sales LY]),
+        "Full year " & SELECTEDVALUE(dim_date[Year]),
+        "January to " & FORMAT([Last Sales Date], "mmmm yyyy", "en-US")
+    )
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Net sales, year to date</div>"
+    & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & IF(ABS(Actual) >= 999500, FORMAT(Actual / 1000000, "$#,0.0", "en-US") & "M", FORMAT(Actual / 1000, "$#,0", "en-US") & "K") & "</span>"
+    & "<span style='font-size:15px;color:#9AA5AD;'> / " & IF(ABS(TargetToDate) >= 999500, FORMAT(TargetToDate / 1000000, "$#,0.0", "en-US") & "M", FORMAT(TargetToDate / 1000, "$#,0", "en-US") & "K") & " target to date</span></div>"
+    & "<svg width='" & W & "' height='14' style='margin-top:10px;'>"
+    & "<rect x='0' y='0' width='" & FORMAT(X90, "0.0", "en-US") & "' height='14' fill='#2E353B'/>"
+    & "<rect x='" & FORMAT(X90, "0.0", "en-US") & "' y='0' width='" & FORMAT(X100 - X90, "0.0", "en-US") & "' height='14' fill='#3A434A'/>"
+    & "<rect x='" & FORMAT(X100, "0.0", "en-US") & "' y='0' width='" & FORMAT(W - X100, "0.0", "en-US") & "' height='14' fill='#4A545C'/>"
+    & "<rect x='0' y='4' width='" & FORMAT(XBar, "0.0", "en-US") & "' height='6' fill='#E9EDF0'/>"
+    & "<rect x='" & FORMAT(X100 - 1, "0.0", "en-US") & "' y='0' width='2' height='14' fill='#E9EDF0'/>"
+    & "</svg>"
+    & "<div style='font-size:13px;color:#9AA5AD;margin-top:4px;'>" & FORMAT(Achievement, "0.0%", "en-US") & " of target to date</div>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:10px;'>" & PeriodText & "</div>"
+    & "</div>"
+
+// HTML tile: Variance to Target ($M from $1M up, $K below) with a red (behind) or green (ahead) pill showing the percentage in words.
+Tile Variance to Target =
+VAR Gap = [Variance to Target]
+VAR GapPct = [Variance to Target %]
+VAR IsBehind = Gap < 0
+VAR PillBg = IF(IsBehind, "#E5534B33", "#3FB27F33")
+VAR PillText = IF(IsBehind, "#F08C86", "#7FD3AC")
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Variance to target</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & IF(IsBehind, "−", "+") & IF(ABS(Gap) >= 999500, FORMAT(ABS(Gap) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(Gap) / 1000, "$#,0", "en-US") & "K") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & PillBg & ";color:" & PillText & ";'>"
+    & FORMAT(ABS(GapPct), "0.0%", "en-US") & IF(IsBehind, " behind target", " ahead of target") & "</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Target = same months last year + " & FORMAT([Target Growth %], "0%", "en-US") & "</div>"
+    & "</div>"
+
+// HTML tile: sales still needed to reach the Full Year Target (or, for a finished year, how far short of or above it the year ended), with sales so far and their share of the year's target, and the months remaining.
+Tile Remaining to Target =
+VAR Remaining = [Remaining to Target]
+VAR FullYear = [Full Year Target]
+VAR SoldSoFar = [Net Sales Year So Far]
+VAR AsOfDate = [Last Sales Date]
+VAR YearOpen = NOT ISBLANK([Rest of Year Sales LY])
+VAR RemainingText = IF(ABS(Remaining) >= 999500, FORMAT(ABS(Remaining) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(Remaining) / 1000, "$#,0", "en-US") & "K")
+VAR FullYearText = IF(ABS(FullYear) >= 999500, FORMAT(FullYear / 1000000, "$#,0.0", "en-US") & "M", FORMAT(FullYear / 1000, "$#,0", "en-US") & "K")
+VAR SoldText = IF(ABS(SoldSoFar) >= 999500, FORMAT(SoldSoFar / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SoldSoFar / 1000, "$#,0", "en-US") & "K")
+VAR CaptionText =
+    SWITCH(
+        TRUE(),
+        YearOpen, "still to sell to reach the " & FullYearText & " full-year target",
+        Remaining > 0, "short of the " & FullYearText & " full-year target",
+        "above the " & FullYearText & " full-year target"
+    )
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Remaining to target</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & IF(NOT YearOpen && Remaining <= 0, "+", "") & RemainingText & "</div>"
+    & "<div style='font-size:14px;color:#9AA5AD;'>" & CaptionText & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#5B666E55;color:#C9D1D6;'>"
+    & SoldText & IF(YearOpen, " sold so far (", " sold in the year (") & FORMAT(DIVIDE(SoldSoFar, FullYear), "0.0%", "en-US") & " of the year's target)</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:10px;'>"
+    & IF(YearOpen, (12 - MONTH(AsOfDate)) & " months left: " & FORMAT(EDATE(AsOfDate, 1), "mmmm", "en-US") & " to December", "Year complete")
+    & "</div></div>"
+
+// HTML tile: growth vs the same months last year that the rest of the year needs, with an amber caution pill showing the growth achieved so far.
+Tile Required Growth =
+VAR Growth = [Required Growth Rest of Year]
+VAR GrowthToDate = [Sales Growth vs LY to Date]
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Required growth, rest of year</div>"
+    & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & IF(ISBLANK(Growth), "–", FORMAT(Growth, "+0.0%;−0.0%", "en-US")) & "</span>"
+    & "<span style='font-size:15px;color:#9AA5AD;'> vs the same months last year</span></div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E0A33A33;color:#F0C27A;'>"
+    & "January to " & FORMAT([Last Sales Date], "mmmm", "en-US") & " ran " & FORMAT(GrowthToDate, "+0.0%;−0.0%", "en-US") & "</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Needed to finish the year on target</div>"
+    & "</div>"
+
+// Bullet graph per row as an SVG image (data category Image URL): bar = Target Achievement %, white tick = target, grey bands under 90 / 90 to 100 / over 100%. Blank where there are no actuals.
+// Data category: ImageUrl
+Bullet SVG =
+VAR Achievement = [Target Achievement %]
+VAR W = 300
+VAR X90 = W * 0.9 / 1.1
+VAR X100 = W / 1.1
+VAR XBar = MAX(0, MIN(W, W * Achievement / 1.1))
+RETURN
+    IF(
+        NOT ISBLANK(Achievement),
+        "data:image/svg+xml;utf8,"
+        & "<svg xmlns='http://www.w3.org/2000/svg' width='" & W & "' height='24'>"
+        & "<rect x='0' y='0' width='" & FORMAT(X90, "0.0", "en-US") & "' height='24' fill='%232E353B'/>"
+        & "<rect x='" & FORMAT(X90, "0.0", "en-US") & "' y='0' width='" & FORMAT(X100 - X90, "0.0", "en-US") & "' height='24' fill='%233A434A'/>"
+        & "<rect x='" & FORMAT(X100, "0.0", "en-US") & "' y='0' width='" & FORMAT(W - X100, "0.0", "en-US") & "' height='24' fill='%234A545C'/>"
+        & "<rect x='0' y='8' width='" & FORMAT(XBar, "0.0", "en-US") & "' height='8' fill='%23E9EDF0'/>"
+        & "<rect x='" & FORMAT(X100 - 1, "0.0", "en-US") & "' y='2' width='2' height='20' fill='%23E9EDF0'/>"
+        & "</svg>"
+    )
+
+// One-sentence verdict for the Gap page header: the family with the largest shortfall and its share of the total gap (or a note when it exceeds the gap or the territory is ahead), and the county furthest behind when more than one county is in view.
+Gap Verdict =
+VAR Families = ADDCOLUMNS(VALUES(dim_item[category_family]), "@Var", [Variance to Target])
+VAR WorstFamily = TOPN(1, Families, [@Var], ASC)
+VAR WorstFamilyName = MAXX(WorstFamily, dim_item[category_family])
+VAR WorstFamilyVar = MAXX(WorstFamily, [@Var])
+VAR AheadSum = SUMX(FILTER(Families, [@Var] > 0), [@Var])
+VAR Counties = ADDCOLUMNS(VALUES(dim_store[County Name]), "@Var", [Variance to Target])
+VAR WorstCounty = TOPN(1, Counties, [@Var], ASC)
+VAR WorstCountyVar = MAXX(WorstCounty, [@Var])
+VAR TotalGap = [Variance to Target]
+VAR WorstFamilyText = IF(ABS(WorstFamilyVar) >= 999500, FORMAT(ABS(WorstFamilyVar) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(WorstFamilyVar) / 1000, "$#,0", "en-US") & "K")
+VAR TotalText = IF(ABS(TotalGap) >= 999500, FORMAT(ABS(TotalGap) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(TotalGap) / 1000, "$#,0", "en-US") & "K")
+VAR AheadText = IF(ABS(AheadSum) >= 999500, FORMAT(AheadSum / 1000000, "$#,0.0", "en-US") & "M", FORMAT(AheadSum / 1000, "$#,0", "en-US") & "K")
+VAR FamilyPart =
+    SWITCH(
+        TRUE(),
+        WorstFamilyVar >= 0, "Sales are " & TotalText & " ahead of target and no family is behind",
+        TotalGap >= 0, "Sales are " & TotalText & " ahead of target overall; " & WorstFamilyName & " is the family furthest behind at −" & WorstFamilyText,
+        ABS(WorstFamilyVar) > ABS(TotalGap), WorstFamilyName & " is " & WorstFamilyText & " behind target, more than the whole " & TotalText & " shortfall, because other families are " & AheadText & " ahead",
+        WorstFamilyName & " accounts for " & WorstFamilyText & " of the " & TotalText & " shortfall"
+    )
+VAR CountyPart =
+    IF(
+        COUNTROWS(Counties) > 1 && WorstCountyVar < 0,
+        "; " & MAXX(WorstCounty, dim_store[County Name]) & " is the county furthest behind at "
+            & IF(ABS(WorstCountyVar) >= 999500, FORMAT(WorstCountyVar / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(WorstCountyVar / 1000, "$#,0;−$#,0", "en-US") & "K"),
+        ""
+    )
+RETURN
+    IF(ISBLANK(TotalGap), "No target for this selection.", FamilyPart & CountyPart & ".")
+
+// HTML tile: the category family with the largest shortfall to target, its variance, its share of the net gap (red pill) and its variance %.
+Tile Largest Family Gap =
+VAR Families = ADDCOLUMNS(VALUES(dim_item[category_family]), "@Var", [Variance to Target], "@Pct", [Variance to Target %])
+VAR Worst = TOPN(1, Families, [@Var], ASC)
+VAR WorstVar = MAXX(Worst, [@Var])
+VAR ShareOfGap = DIVIDE(WorstVar, [Variance to Target])
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Largest gap by family</div>"
+    & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & MAXX(Worst, dim_item[category_family]) & "</span>"
+    & "<span style='font-size:15px;color:#9AA5AD;'> " & IF(ABS(WorstVar) >= 999500, FORMAT(WorstVar / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(WorstVar / 1000, "$#,0;−$#,0", "en-US") & "K") & "</span></div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E5534B33;color:#F08C86;'>"
+    & FORMAT(ShareOfGap, "0%", "en-US") & " of the net gap</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>" & FORMAT(MAXX(Worst, [@Pct]), "+0.0%;−0.0%", "en-US") & " vs its own target</div>"
+    & "</div>"
+
+// HTML tile: the county with the largest shortfall to target, its variance, its share of the net gap (red pill) and its variance %. Shows a prompt when only one county is selected and a note when no county is behind.
+Tile Largest County Gap =
+VAR Counties = ADDCOLUMNS(VALUES(dim_store[County Name]), "@Var", [Variance to Target], "@Pct", [Variance to Target %])
+VAR Worst = TOPN(1, Counties, [@Var], ASC)
+VAR WorstVar = MAXX(Worst, [@Var])
+VAR TotalGap = [Variance to Target]
+VAR ShareOfGap = DIVIDE(WorstVar, TotalGap)
+VAR TileStart =
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Largest gap by county</div>"
+RETURN
+    SWITCH(
+        TRUE(),
+        COUNTROWS(Counties) <= 1, TileStart & "<div style='font-size:15px;color:#9AA5AD;margin-top:12px;line-height:1.4;'>Select more than one county to compare counties.</div></div>",
+        WorstVar >= 0, TileStart & "<div style='font-size:15px;color:#9AA5AD;margin-top:12px;line-height:1.4;'>No county is behind target.</div></div>",
+        TileStart
+            & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & MAXX(Worst, dim_store[County Name]) & "</span>"
+            & "<span style='font-size:15px;color:#9AA5AD;'> " & IF(ABS(WorstVar) >= 999500, FORMAT(WorstVar / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(WorstVar / 1000, "$#,0;−$#,0", "en-US") & "K") & "</span></div>"
+            & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E5534B33;color:#F08C86;'>"
+            & IF(TotalGap < 0, FORMAT(ShareOfGap, "0%", "en-US") & " of the net gap", "Territory ahead overall") & "</span>"
+            & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>" & FORMAT(MAXX(Worst, [@Pct]), "+0.0%;−0.0%", "en-US") & " vs its own target</div>"
+            & "</div>"
+    )
+
+// HTML tile: combined shortfall of the five counties furthest behind target, its share of the net gap (can exceed 100% when other counties are ahead) and their names in order. Shows a prompt when only one county is selected and a note when no county is behind.
+Tile Top 5 County Shortfalls =
+VAR Counties = ADDCOLUMNS(VALUES(dim_store[County Name]), "@Var", [Variance to Target])
+VAR Top5 = TOPN(5, FILTER(Counties, [@Var] < 0), [@Var], ASC)
+VAR Top5Gap = SUMX(Top5, [@Var])
+VAR TotalGap = [Variance to Target]
+VAR ShareOfGap = DIVIDE(Top5Gap, TotalGap)
+VAR Names = CONCATENATEX(Top5, dim_store[County Name], ", ", [@Var], ASC)
+VAR TileStart =
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Five largest county shortfalls</div>"
+RETURN
+    SWITCH(
+        TRUE(),
+        COUNTROWS(Counties) <= 1, TileStart & "<div style='font-size:15px;color:#9AA5AD;margin-top:12px;line-height:1.4;'>Select more than one county to compare counties.</div></div>",
+        COUNTROWS(Top5) = 0, TileStart & "<div style='font-size:15px;color:#9AA5AD;margin-top:12px;line-height:1.4;'>No county is behind target.</div></div>",
+        TileStart
+            & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & IF(ABS(Top5Gap) >= 999500, FORMAT(Top5Gap / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(Top5Gap / 1000, "$#,0;−$#,0", "en-US") & "K") & "</span></div>"
+            & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E5534B33;color:#F08C86;'>"
+            & IF(TotalGap < 0, FORMAT(ShareOfGap, "0%", "en-US") & " of the net gap", "Territory ahead overall") & "</span>"
+            & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>" & Names & "</div>"
+            & "</div>"
+    )
+
+// 24-month sparkline of a store's Net Sales as an SVG image (data category Image URL). Grey divider = boundary between the prior and current 12-month windows; y scaled between the store's own lowest and highest month.
+// Data category: ImageUrl
+Store Sparkline SVG =
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -24) + 1
+VAR BaseIndex = YEAR(WindowStart) * 12 + MONTH(WindowStart)
+VAR Months =
+    CALCULATETABLE(
+        VALUES(dim_date[Year Month Number]),
+        REMOVEFILTERS(dim_date),
+        DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd)
+    )
+VAR MonthSales =
+    ADDCOLUMNS(
+        Months,
+        "@Sales",
+            VAR YM = dim_date[Year Month Number]
+            RETURN CALCULATE([Net Sales], REMOVEFILTERS(dim_date), dim_date[Year Month Number] = YM) + 0,
+        "@Index", INT(dim_date[Year Month Number] / 100) * 12 + MOD(dim_date[Year Month Number], 100) - BaseIndex
+    )
+VAR MaxSales = MAXX(MonthSales, [@Sales])
+VAR MinSales = MIN(0, MINX(MonthSales, [@Sales]))
+VAR W = 120
+VAR H = 28
+VAR Points =
+    CONCATENATEX(
+        MonthSales,
+        FORMAT([@Index] * W / 23, "0.0", "en-US") & ","
+            & FORMAT(H - 2 - DIVIDE([@Sales] - MinSales, MaxSales - MinSales) * (H - 4), "0.0", "en-US"),
+        " ",
+        [@Index], ASC
+    )
+RETURN
+    IF(
+        MaxSales > 0,
+        "data:image/svg+xml;utf8,"
+        & "<svg xmlns='http://www.w3.org/2000/svg' width='" & W & "' height='" & H & "'>"
+        & "<line x1='" & FORMAT(11.5 * W / 23, "0.0", "en-US") & "' y1='0' x2='" & FORMAT(11.5 * W / 23, "0.0", "en-US") & "' y2='" & H & "' stroke='%235B666E' stroke-width='1'/>"
+        & "<polyline points='" & Points & "' fill='none' stroke='%23E9EDF0' stroke-width='1.5'/>"
+        & "</svg>"
+    )
+
+// Account Status drawn as a rounded pill (SVG, data category Image URL): red for Falling and Lost, green for New and Growing; always shows the word.
+// Data category: ImageUrl
+Account Status Pill SVG =
+VAR StatusLabel = [Account Status]
+VAR Fill = SWITCH(StatusLabel, "Falling", "%23E5534B33", "Lost", "%23E5534B66", "New", "%233FB27F33", "Growing", "%233FB27F33")
+VAR TextColour = SWITCH(StatusLabel, "Falling", "%23F08C86", "Lost", "%23F8B4AF", "New", "%237FD3AC", "Growing", "%237FD3AC")
+RETURN
+    IF(
+        NOT ISBLANK(StatusLabel),
+        "data:image/svg+xml;utf8,"
+        & "<svg xmlns='http://www.w3.org/2000/svg' width='74' height='22'>"
+        & "<rect x='0' y='1' width='74' height='20' rx='10' fill='" & Fill & "'/>"
+        & "<text x='37' y='15' text-anchor='middle' font-family='Segoe UI' font-size='12' fill='" & TextColour & "'>" & StatusLabel & "</text>"
+        & "</svg>"
+    )
+
+// One-sentence verdict for the Accounts page header: rolling 12-month sales change, change in active stores, and the change in what retained stores spent.
+Accounts Verdict =
+VAR Change = [Account Sales Change]
+VAR ChangePct = [Account Sales Change %]
+VAR ActiveDiff = [Active Accounts] - [Active Accounts Prior]
+VAR Retained = [Active Accounts] - [New Accounts]
+VAR RetainedChange = [Retained Accounts Sales] - [Retained Accounts Sales Prior]
+RETURN
+    "Sales in the 12 months to " & FORMAT([Account Window End], "mmmm yyyy", "en-US")
+    & IF(Change < 0, " fell ", " rose ") & IF(ABS(Change) >= 999500, FORMAT(ABS(Change) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(Change) / 1000, "$#,0", "en-US") & "K") & " ("
+    & FORMAT(ChangePct, "+0.0%;−0.0%", "en-US") & "); active stores " & IF(ActiveDiff >= 0, "rose", "fell")
+    & " by " & ABS(ActiveDiff) & ", and the " & FORMAT(Retained, "#,0", "en-US") & " stores that kept buying spent "
+    & IF(ABS(RetainedChange) >= 999500, FORMAT(ABS(RetainedChange) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(RetainedChange) / 1000, "$#,0", "en-US") & "K") & " " & IF(RetainedChange < 0, "less.", "more.")
+
+// HTML tile: active accounts in the rolling 12 months with the change vs the prior 12 months (green up, red down).
+Tile Active Accounts =
+VAR Active = [Active Accounts]
+VAR Diff = Active - [Active Accounts Prior]
+VAR IsUp = Diff >= 0
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Active accounts, 12 months</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & FORMAT(Active, "#,0", "en-US") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & IF(IsUp, "#3FB27F33", "#E5534B33") & ";color:" & IF(IsUp, "#7FD3AC", "#F08C86") & ";'>"
+    & FORMAT(Diff, "+#,0;−#,0", "en-US") & " vs the prior 12 months</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Stores with at least one order</div>"
+    & "</div>"
+
+// HTML tile: new and lost account counts with the sales gained from new accounts and lost with lost accounts, and the net effect as a pill (green above zero, red below, grey at zero).
+Tile New and Lost =
+VAR NewCount = [New Accounts]
+VAR LostCount = [Lost Accounts]
+VAR NewSales = [New Accounts Sales]
+VAR LostSales = [Lost Accounts Prior Sales]
+VAR NetChurn = NewSales - LostSales
+VAR NetPillBg = SWITCH(TRUE(), NetChurn > 0, "#3FB27F33", NetChurn < 0, "#E5534B33", "#5B666E55")
+VAR NetPillText = SWITCH(TRUE(), NetChurn > 0, "#7FD3AC", NetChurn < 0, "#F08C86", "#C9D1D6")
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>New and lost accounts</div>"
+    & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & FORMAT(NewCount, "#,0", "en-US") & " / " & FORMAT(LostCount, "#,0", "en-US") & "</span>"
+    & "<span style='font-size:15px;color:#9AA5AD;'> new / lost</span></div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#3FB27F33;color:#7FD3AC;'>"
+    & IF(ABS(NewSales) >= 999500, FORMAT(NewSales / 1000000, "$#,0.0", "en-US") & "M", FORMAT(NewSales / 1000, "$#,0", "en-US") & "K") & " gained</span> "
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E5534B33;color:#F08C86;'>"
+    & IF(ABS(LostSales) >= 999500, FORMAT(LostSales / 1000000, "$#,0.0", "en-US") & "M", FORMAT(LostSales / 1000, "$#,0", "en-US") & "K") & " lost</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:12px;'>Net effect of account churn: "
+    & "<span style='display:inline-block;padding:1px 8px;border-radius:10px;background:" & NetPillBg & ";color:" & NetPillText & ";'>"
+    & IF(ABS(NetChurn) >= 999500, FORMAT(NetChurn / 1000000, "+$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(NetChurn / 1000, "+$#,0;−$#,0", "en-US") & "K")
+    & "</span></div>"
+    & "</div>"
+
+// HTML tile: change in sales from stores that bought in both 12-month windows, with the percentage change and the number of such stores.
+Tile Retained Accounts =
+VAR RetainedChange = [Retained Accounts Sales] - [Retained Accounts Sales Prior]
+VAR RetainedPct = DIVIDE(RetainedChange, [Retained Accounts Sales Prior])
+VAR Retained = [Active Accounts] - [New Accounts]
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Retained accounts' sales</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & IF(ABS(RetainedChange) >= 999500, FORMAT(RetainedChange / 1000000, "+$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(RetainedChange / 1000, "+$#,0;−$#,0", "en-US") & "K") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & IF(RetainedChange < 0, "#E5534B33", "#3FB27F33") & ";color:" & IF(RetainedChange < 0, "#F08C86", "#7FD3AC") & ";'>"
+    & FORMAT(RetainedPct, "+0.0%;−0.0%", "en-US") & " vs the prior 12 months</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>" & FORMAT(Retained, "#,0", "en-US") & " stores bought in both periods</div>"
+    & "</div>"
+
+// HTML tile: average sales per active store in the rolling 12 months vs the prior 12 months, with the percentage change.
+Tile Sales per Account =
+VAR CurrentValue = [Sales per Active Account]
+VAR PriorValue = [Sales per Active Account Prior]
+VAR ChangePct = DIVIDE(CurrentValue - PriorValue, PriorValue)
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Sales per active account</div>"
+    & "<div style='margin-top:8px;'><span style='font-size:30px;'>" & FORMAT(CurrentValue / 1000, "$#,0.0", "en-US") & "K</span>"
+    & "<span style='font-size:15px;color:#9AA5AD;'> / " & FORMAT(PriorValue / 1000, "$#,0.0", "en-US") & "K prior</span></div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & IF(ChangePct < 0, "#E5534B33", "#3FB27F33") & ";color:" & IF(ChangePct < 0, "#F08C86", "#7FD3AC") & ";'>"
+    & FORMAT(ChangePct, "+0.0%;−0.0%", "en-US") & "</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Rolling 12 months to " & FORMAT([Account Window End], "mmmm yyyy", "en-US") & "</div>"
+    & "</div>"
+
+// HTML header for the Store detail page: store name, account status pill, store number and county; instructions if no single store is selected.
+Store Header =
+VAR StoreName = SELECTEDVALUE(dim_store[store_name])
+VAR StatusLabel = [Account Status]
+VAR PillBg = SWITCH(StatusLabel, "Falling", "#E5534B33", "Lost", "#E5534B66", "#3FB27F33")
+VAR PillText = SWITCH(StatusLabel, "Falling", "#F08C86", "Lost", "#F8B4AF", "#7FD3AC")
+RETURN
+    IF(
+        HASONEVALUE(dim_store[store_number]),
+        "<div style='font-family:Segoe UI;color:#E9EDF0;padding:10px 4px;'>"
+        & "<span style='font-size:22px;font-weight:600;'>" & StoreName & "</span>"
+        & "<span style='display:inline-block;margin-left:12px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & PillBg & ";color:" & PillText & ";'>" & StatusLabel & "</span>"
+        & "<div style='font-size:13px;color:#9AA5AD;margin-top:4px;'>Store " & SELECTEDVALUE(dim_store[store_number]) & " · " & SELECTEDVALUE(dim_store[County Name]) & " County</div>"
+        & "</div>",
+        "<div style='font-family:Segoe UI;color:#9AA5AD;padding:10px 4px;font-size:15px;'>Right-click a store on the Accounts page and choose Drill through → Store detail.</div>"
+    )
+
+// One-sentence summary of the selected store: rolling 12-month sales, change vs the prior 12 months and the family that fell most; for a lost store, the last order date and prior sales.
+Store Verdict =
+VAR StoreName = SELECTEDVALUE(dim_store[store_name])
+VAR SalesNow = [Net Sales R12M]
+VAR SalesPrior = [Net Sales Prior R12M]
+VAR ChangePct = [Account Sales Change %]
+VAR Families = ADDCOLUMNS(VALUES(dim_item[category_family]), "@Chg", [Account Sales Change])
+VAR Worst = TOPN(1, Families, [@Chg], ASC)
+VAR WorstChg = MAXX(Worst, [@Chg])
+RETURN
+    SWITCH(
+        TRUE(),
+        NOT HASONEVALUE(dim_store[store_number]), BLANK(),
+        ISBLANK(SalesNow),
+            StoreName & " has not ordered since " & FORMAT([Last Order Date], "d mmmm yyyy", "en-US")
+            & "; it bought " & IF(ABS(SalesPrior) >= 999500, FORMAT(SalesPrior / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesPrior / 1000, "$#,0", "en-US") & "K") & " in the 12 months before that.",
+        StoreName & " bought " & IF(ABS(SalesNow) >= 999500, FORMAT(SalesNow / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesNow / 1000, "$#,0", "en-US") & "K") & " of Diageo in the 12 months to "
+            & FORMAT([Account Window End], "mmmm yyyy", "en-US") & ", " & FORMAT(ABS(ChangePct), "0.0%", "en-US")
+            & IF(ChangePct < 0, " less", " more") & " than a year earlier."
+            & IF(WorstChg < 0, " " & MAXX(Worst, dim_item[category_family]) & " fell the most, by " & IF(ABS(WorstChg) >= 999500, FORMAT(ABS(WorstChg) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(WorstChg) / 1000, "$#,0", "en-US") & "K") & ".", "")
+    )
+
+// HTML tile: the store's rolling 12-month sales with the change vs the prior 12 months.
+Tile Store Sales =
+VAR SalesNow = [Net Sales R12M]
+VAR Change = [Account Sales Change]
+VAR ChangePct = [Account Sales Change %]
+VAR IsDown = Change < 0
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Sales, last 12 months</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & IF(ABS(SalesNow) >= 999500, FORMAT(SalesNow / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesNow / 1000, "$#,0", "en-US") & "K") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & IF(IsDown, "#E5534B33", "#3FB27F33") & ";color:" & IF(IsDown, "#F08C86", "#7FD3AC") & ";'>"
+    & FORMAT(ChangePct, "+0.0%;−0.0%", "en-US") & " vs the prior 12 months</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>" & IF(ABS(Change) >= 999500, FORMAT(Change / 1000000, "+$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(Change / 1000, "+$#,0;−$#,0", "en-US") & "K") & " change</div>"
+    & "</div>"
+
+// HTML tile: the store's last order date; amber caution pill when there has been no order for more than 60 days before the data cut-off.
+Tile Last Order =
+VAR LastOrder = [Last Order Date]
+VAR DaysSince = [Days Since Last Order]
+VAR Silent = DaysSince > 60
+VAR PillTextLine =
+    SWITCH(
+        TRUE(),
+        Silent, "No order for " & DaysSince & " days",
+        DaysSince = 0, "Ordered on the cut-off day",
+        DaysSince = 1, "1 day before the data cut-off",
+        DaysSince & " days before the data cut-off"
+    )
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Last order</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & FORMAT(LastOrder, "d mmm yyyy", "en-US") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:" & IF(Silent, "#E0A33A33", "#5B666E55") & ";color:" & IF(Silent, "#F0C27A", "#C9D1D6") & ";'>"
+    & PillTextLine & "</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Data as of " & FORMAT([Last Sales Date], "d mmm yyyy", "en-US") & "</div>"
+    & "</div>"
+
+// HTML tile: the store's share of the territory's rolling 12-month sales and its sales rank among active stores.
+Tile Territory Share =
+VAR ShareValue = [Share of Territory Sales]
+VAR RankValue = [Store Sales Rank]
+VAR ActiveInTerritory = CALCULATE([Active Accounts], REMOVEFILTERS(dim_store[store_number], dim_store[store_name]))
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Share of " & [Territory Label] & " sales</div>"
+    & "<div style='font-size:30px;margin-top:8px;'>" & FORMAT(ShareValue, "0.0%", "en-US") & "</div>"
+    & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#5B666E55;color:#C9D1D6;'>"
+    & "#" & RankValue & " of " & FORMAT(ActiveInTerritory, "#,0", "en-US") & " active stores</span>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Rolling 12 months</div>"
+    & "</div>"
+
+// HTML tile: the family with the largest rolling 12-month sales drop for the store, with its percentage change.
+Tile Biggest Family Change =
+VAR Families = ADDCOLUMNS(VALUES(dim_item[category_family]), "@Chg", [Account Sales Change], "@Pct", [Account Sales Change %])
+VAR Worst = TOPN(1, Families, [@Chg], ASC)
+VAR WorstChg = MAXX(Worst, [@Chg])
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>Largest drop by family</div>"
+    & IF(
+        WorstChg < 0,
+        "<div style='margin-top:8px;'><span style='font-size:30px;'>" & MAXX(Worst, dim_item[category_family]) & "</span>"
+            & "<span style='font-size:15px;color:#9AA5AD;'> " & IF(ABS(WorstChg) >= 999500, FORMAT(WorstChg / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(WorstChg / 1000, "$#,0;−$#,0", "en-US") & "K") & "</span></div>"
+            & "<span style='display:inline-block;margin-top:6px;font-size:13px;padding:2px 10px;border-radius:10px;background:#E5534B33;color:#F08C86;'>"
+            & FORMAT(MAXX(Worst, [@Pct]), "+0.0%;−0.0%", "en-US") & " vs the prior 12 months</span>",
+        "<div style='font-size:20px;margin-top:8px;color:#7FD3AC;'>No family fell</div>"
+    )
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:14px;'>Where to start the conversation</div>"
+    & "</div>"
+
+// HTML header for the Pace page: the page question for the selected year, the territory and the Pace Verdict sentence.
+Pace Header =
+"<div style='font-family:Segoe UI;color:#E9EDF0;padding:6px 4px;'>"
+& "<div style='font-size:20px;font-weight:600;'>Are we on pace for the " & SELECTEDVALUE(dim_date[Year]) & " target?</div>"
+& "<div style='font-size:13px;color:#9AA5AD;margin-top:4px;'>" & [Territory Label] & " · " & [Pace Verdict] & "</div>"
+& "</div>"
+
+// HTML takeaways box for the Pace page: sales so far vs last year and vs target, weakest and latest month vs target, and what the rest of the year must deliver. Rewrites itself for the selected territory.
+Pace Takeaways =
+VAR Place = IF([Territory Label] = "All Iowa", "Iowa", [Territory Label])
+VAR SalesYTD = [Net Sales Year So Far]
+VAR GrowthTD = [Sales Growth vs LY to Date]
+VAR Gap = [Variance to Target]
+VAR AsOfDate = [Last Sales Date]
+VAR Months =
+    FILTER(
+        ADDCOLUMNS(VALUES(dim_date[Month Number]), "@Ach", [Target Achievement %]),
+        NOT ISBLANK([@Ach])
+    )
+VAR Weakest = TOPN(1, Months, [@Ach], ASC)
+VAR Latest = TOPN(1, Months, dim_date[Month Number], DESC)
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>What this means</div>"
+    & "<div style='font-size:15px;line-height:1.5;margin-top:6px;'>"
+    & "Diageo sold " & IF(ABS(SalesYTD) >= 999500, FORMAT(SalesYTD / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesYTD / 1000, "$#,0", "en-US") & "K") & " in " & Place & " from January to "
+    & FORMAT(AsOfDate, "mmmm yyyy", "en-US") & ", " & FORMAT(ABS(GrowthTD), "0.0%", "en-US") & IF(GrowthTD < 0, " less", " more")
+    & " than a year earlier and " & IF(ABS(Gap) >= 999500, FORMAT(ABS(Gap) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(Gap) / 1000, "$#,0", "en-US") & "K") & " (" & FORMAT(ABS([Variance to Target %]), "0.0%", "en-US") & ")"
+    & IF(Gap < 0, " short of", " ahead of") & " target. The weakest month was "
+    & FORMAT(DATE(2026, MAXX(Weakest, dim_date[Month Number]), 1), "mmmm", "en-US") & " at " & FORMAT(MAXX(Weakest, [@Ach]), "0.0%", "en-US")
+    & " of target; " & FORMAT(DATE(2026, MAXX(Latest, dim_date[Month Number]), 1), "mmmm", "en-US") & " reached " & FORMAT(MAXX(Latest, [@Ach]), "0.0%", "en-US")
+    & ". To finish the year on " & IF(ABS([Full Year Target]) >= 999500, FORMAT([Full Year Target] / 1000000, "$#,0.0", "en-US") & "M", FORMAT([Full Year Target] / 1000, "$#,0", "en-US") & "K") & ", the remaining months must bring in "
+    & IF(ABS([Remaining to Target]) >= 999500, FORMAT([Remaining to Target] / 1000000, "$#,0.0", "en-US") & "M", FORMAT([Remaining to Target] / 1000, "$#,0", "en-US") & "K") & ", " & FORMAT([Required Growth Rest of Year], "0.0%", "en-US")
+    & " more than the same months last year.</div>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:8px;'>Source: Iowa Alcoholic Beverages Division liquor sales (BigQuery public dataset), Diageo Americas, January 2023 to April 2026. Target = same months last year + 3% (illustrative).</div>"
+    & "</div>"
+
+// HTML header for the Gap page: the page question, the territory and the Gap Verdict sentence.
+Gap Header =
+"<div style='font-family:Segoe UI;color:#E9EDF0;padding:6px 4px;'>"
+& "<div style='font-size:20px;font-weight:600;'>Where is the gap?</div>"
+& "<div style='font-size:13px;color:#9AA5AD;margin-top:4px;'>" & [Territory Label] & " · " & [Gap Verdict] & "</div>"
+& "</div>"
+
+// HTML takeaways box for the Gap page: families behind and ahead of target, the largest family shortfall and its share of the net gap, and the five largest county shortfalls. Rewrites itself for the selected territory.
+Gap Takeaways =
+VAR Families = ADDCOLUMNS(VALUES(dim_item[category_family]), "@Var", [Variance to Target], "@Pct", [Variance to Target %])
+VAR Behind = FILTER(Families, [@Var] < 0)
+VAR Ahead = FILTER(Families, [@Var] > 0)
+VAR BehindSum = SUMX(Behind, [@Var])
+VAR AheadSum = SUMX(Ahead, [@Var])
+VAR AheadNames = CONCATENATEX(Ahead, dim_item[category_family], ", ", [@Var], DESC)
+VAR Worst = TOPN(1, Families, [@Var], ASC)
+VAR WorstVar = MAXX(Worst, [@Var])
+VAR TotalGap = [Variance to Target]
+VAR Counties = ADDCOLUMNS(VALUES(dim_store[County Name]), "@Var", [Variance to Target])
+VAR Top5 = TOPN(5, FILTER(Counties, [@Var] < 0), [@Var], ASC)
+VAR Top5Count = COUNTROWS(Top5)
+VAR Top5Sum = SUMX(Top5, [@Var])
+VAR Top5Names = CONCATENATEX(Top5, dim_store[County Name], ", ", [@Var], ASC)
+VAR FamilySentence =
+    IF(
+        COUNTROWS(Behind) = 0,
+        "No family is behind target",
+        COUNTROWS(Behind) & " of " & COUNTROWS(Families) & IF(COUNTROWS(Behind) = 1, " families is behind target by ", " families are behind target by ")
+            & IF(ABS(BehindSum) >= 999500, FORMAT(ABS(BehindSum) / 1000000, "$#,0.00", "en-US") & "M", FORMAT(ABS(BehindSum) / 1000, "$#,0", "en-US") & "K")
+            & IF(COUNTROWS(Behind) = 1, "", " together")
+    )
+    & IF(
+        COUNTROWS(Ahead) > 0,
+        "; " & AheadNames & IF(COUNTROWS(Ahead) = 1, " is", " are") & " ahead by "
+            & IF(ABS(AheadSum) >= 999500, FORMAT(AheadSum / 1000000, "$#,0.00", "en-US") & "M", FORMAT(AheadSum / 1000, "$#,0", "en-US") & "K") & ", which leaves the net "
+            & IF(ABS(TotalGap) >= 999500, FORMAT(ABS(TotalGap) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(TotalGap) / 1000, "$#,0", "en-US") & "K") & IF(TotalGap < 0, " gap", " surplus"),
+        ""
+    )
+    & ". "
+VAR WorstSentence =
+    IF(
+        WorstVar >= 0,
+        "",
+        MAXX(Worst, dim_item[category_family]) & " alone is " & IF(ABS(WorstVar) >= 999500, FORMAT(ABS(WorstVar) / 1000000, "$#,0.00", "en-US") & "M", FORMAT(ABS(WorstVar) / 1000, "$#,0", "en-US") & "K") & " behind ("
+            & FORMAT(MAXX(Worst, [@Pct]), "+0.0%;−0.0%", "en-US") & " vs its own target), "
+            & SWITCH(
+                TRUE(),
+                TotalGap >= 0, "while the territory as a whole is ahead of target. ",
+                DIVIDE(WorstVar, TotalGap) > 1, "more than the whole net gap, because other families are ahead. ",
+                FORMAT(DIVIDE(WorstVar, TotalGap), "0%", "en-US") & " of the net gap. "
+            )
+    )
+VAR CountySentence =
+    SWITCH(
+        TRUE(),
+        COUNTROWS(Counties) <= 1, "",
+        Top5Count = 0, "No county is behind target.",
+        "By county, "
+            & SWITCH(
+                Top5Count,
+                5, "the five largest shortfalls (" & Top5Names & ") add up to ",
+                1, Top5Names & " is the only county behind target, at ",
+                "the " & Top5Count & " counties behind target (" & Top5Names & ") add up to "
+            )
+            & IF(ABS(Top5Sum) >= 999500, FORMAT(ABS(Top5Sum) / 1000000, "$#,0.00", "en-US") & "M", FORMAT(ABS(Top5Sum) / 1000, "$#,0", "en-US") & "K")
+            & IF(TotalGap < 0, ", " & FORMAT(DIVIDE(Top5Sum, TotalGap), "0%", "en-US") & " of the net gap", "") & "."
+    )
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>What this means</div>"
+    & "<div style='font-size:15px;line-height:1.5;margin-top:6px;'>"
+    & FamilySentence & WorstSentence & CountySentence & "</div>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:8px;'>Variance = net sales January to " & FORMAT([Last Sales Date], "mmmm", "en-US")
+    & " minus the same months last year + 3%. Families: whisky, vodka, rum, tequila and mezcal, gin, liqueurs and schnapps, gift and specialty packs, other.</div>"
+    & "</div>"
+
+// HTML header for the Accounts page: the page question, the territory and the Accounts Verdict sentence.
+Accounts Header =
+"<div style='font-family:Segoe UI;color:#E9EDF0;padding:6px 4px;'>"
+& "<div style='font-size:20px;font-weight:600;'>Which accounts need attention?</div>"
+& "<div style='font-size:13px;color:#9AA5AD;margin-top:4px;'>" & [Territory Label] & " · " & [Accounts Verdict] & "</div>"
+& "</div>"
+
+// HTML takeaways box for the Accounts page: rolling 12-month sales and change, new vs lost accounts, falling vs growing retained stores, and the largest single store drop. Rewrites itself for the selected territory.
+Accounts Takeaways =
+VAR Place = IF([Territory Label] = "All Iowa", "Iowa", [Territory Label])
+VAR Stores =
+    ADDCOLUMNS(
+        VALUES(dim_store[store_number]),
+        "@Status", [Account Status],
+        "@Change", [Account Sales Change],
+        "@Pct", [Account Sales Change %]
+    )
+VAR Falling = FILTER(Stores, [@Status] = "Falling")
+VAR Growing = FILTER(Stores, [@Status] = "Growing")
+VAR FallingCount = COUNTROWS(Falling)
+VAR GrowingCount = COUNTROWS(Growing)
+VAR FallingSum = SUMX(Falling, [@Change])
+VAR GrowingSum = SUMX(Growing, [@Change])
+VAR RetainedChange = FallingSum + GrowingSum
+VAR NewCount = [New Accounts]
+VAR LostCount = [Lost Accounts]
+VAR NewSales = [New Accounts Sales]
+VAR LostSales = [Lost Accounts Prior Sales]
+VAR NetChurn = NewSales - LostSales
+VAR SalesR12M = [Net Sales R12M]
+VAR TotalChange = [Account Sales Change]
+VAR TopDrop = TOPN(1, Falling, [@Change], ASC)
+VAR TopDropStore = MAXX(TopDrop, dim_store[store_number])
+VAR TopDropChange = MAXX(TopDrop, [@Change])
+VAR TopDropPct = MAXX(TopDrop, [@Pct])
+VAR TopDropName = CALCULATE(SELECTEDVALUE(dim_store[store_name]), dim_store[store_number] = TopDropStore)
+VAR TopDropCounty = CALCULATE(SELECTEDVALUE(dim_store[County Name]), dim_store[store_number] = TopDropStore)
+VAR SalesSentence =
+    "Diageo sold " & IF(ABS(SalesR12M) >= 999500, FORMAT(SalesR12M / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesR12M / 1000, "$#,0", "en-US") & "K")
+    & " in " & Place & " in the 12 months to " & FORMAT([Account Window End], "mmmm yyyy", "en-US") & ", "
+    & IF(ABS(TotalChange) >= 999500, FORMAT(ABS(TotalChange) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(TotalChange) / 1000, "$#,0", "en-US") & "K")
+    & IF(TotalChange < 0, " less", " more") & " than in the 12 months before ("
+    & FORMAT([Account Sales Change %], "+0.0%;−0.0%", "en-US") & "). "
+VAR ChurnSentence =
+    IF(NetChurn >= 0, "New stores more than made up for lost ones: ", "Lost stores outweighed new ones: ")
+    & FORMAT(NewCount, "#,0", "en-US") & IF(NewCount = 1, " new account brought in ", " new accounts brought in ")
+    & IF(ABS(NewSales) >= 999500, FORMAT(NewSales / 1000000, "$#,0.0", "en-US") & "M", FORMAT(NewSales / 1000, "$#,0", "en-US") & "K")
+    & ", while the " & FORMAT(LostCount, "#,0", "en-US") & IF(LostCount = 1, " lost account had bought ", " lost accounts had bought ")
+    & IF(ABS(LostSales) >= 999500, FORMAT(LostSales / 1000000, "$#,0.0", "en-US") & "M", FORMAT(LostSales / 1000, "$#,0", "en-US") & "K")
+    & " a year earlier, a net " & IF(NetChurn >= 0, "gain", "loss") & " of "
+    & IF(ABS(NetChurn) >= 999500, FORMAT(ABS(NetChurn) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(NetChurn) / 1000, "$#,0", "en-US") & "K") & ". "
+VAR RetainedSentence =
+    IF(
+        TotalChange < 0 && RetainedChange < 0 && NetChurn >= 0,
+        "So the decline comes from stores that kept buying: ",
+        "Among stores that kept buying, "
+    )
+    & FORMAT(FallingCount, "#,0", "en-US") & " of " & FORMAT(FallingCount + GrowingCount, "#,0", "en-US") & " bought less ("
+    & IF(ABS(FallingSum) >= 999500, FORMAT(FallingSum / 1000000, "+$#,0.00;−$#,0.00", "en-US") & "M", FORMAT(FallingSum / 1000, "+$#,0;−$#,0", "en-US") & "K")
+    & " together) and " & FORMAT(GrowingCount, "#,0", "en-US") & " bought more ("
+    & IF(ABS(GrowingSum) >= 999500, FORMAT(GrowingSum / 1000000, "+$#,0.00;−$#,0.00", "en-US") & "M", FORMAT(GrowingSum / 1000, "+$#,0;−$#,0", "en-US") & "K")
+    & "), a net "
+    & IF(ABS(RetainedChange) >= 999500, FORMAT(RetainedChange / 1000000, "+$#,0.00;−$#,0.00", "en-US") & "M", FORMAT(RetainedChange / 1000, "+$#,0;−$#,0", "en-US") & "K") & ". "
+VAR DropSentence =
+    IF(
+        FallingCount > 0,
+        "The largest single drop is at " & TopDropName & " (" & TopDropCounty & " County): "
+            & IF(ABS(TopDropChange) >= 999500, FORMAT(TopDropChange / 1000000, "$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(TopDropChange / 1000, "$#,0;−$#,0", "en-US") & "K")
+            & ", or " & FORMAT(TopDropPct, "+0.0%;−0.0%", "en-US") & ", on the 12 months before. The Falling accounts table lists the rest, largest drop first."
+    )
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+    & "<div style='font-size:15px;font-weight:600;'>What this means</div>"
+    & "<div style='font-size:15px;line-height:1.5;margin-top:6px;'>"
+    & SalesSentence & ChurnSentence & RetainedSentence & DropSentence & "</div>"
+    & "<div style='font-size:12px;color:#9AA5AD;margin-top:8px;'>Rolling 12 months to " & FORMAT([Account Window End], "mmmm yyyy", "en-US")
+    & " compared with the 12 months before. New = bought only in the latest 12 months; lost = bought only in the 12 months before; kept buying = bought in both.</div>"
+    & "</div>"
+
+// HTML header for the Gap tooltip page: the hovered category, family or county (else the territory), the period, actual vs target to date and a variance pill (red behind, green ahead, grey at zero).
+Tooltip Gap Header =
+VAR MemberName =
+    SWITCH(
+        TRUE(),
+        ISFILTERED(dim_item[Category]) && HASONEVALUE(dim_item[Category]), VALUES(dim_item[Category]),
+        ISFILTERED(dim_item[category_family]) && HASONEVALUE(dim_item[category_family]), VALUES(dim_item[category_family]),
+        HASONEVALUE(dim_store[County Name]), VALUES(dim_store[County Name]) & " County",
+        [Territory Label]
+    )
+VAR IsItem = ISFILTERED(dim_item[Category]) || ISFILTERED(dim_item[category_family])
+VAR Actual = [Net Sales Year So Far]
+VAR TargetToDate = [Sales Target to Date]
+VAR Gap = [Variance to Target]
+VAR GapPct = [Variance to Target %]
+VAR PillBg = SWITCH(TRUE(), Gap < 0, "#E5534B33", Gap > 0, "#3FB27F33", "#5B666E55")
+VAR PillText = SWITCH(TRUE(), Gap < 0, "#F08C86", Gap > 0, "#7FD3AC", "#C9D1D6")
+RETURN
+    "<div style='font-family:Segoe UI;color:#E9EDF0;padding:10px 12px;'>"
+    & "<div style='font-size:14px;font-weight:600;'>" & MemberName & "</div>"
+    & "<div style='font-size:11px;color:#9AA5AD;'>"
+    & IF(IsItem, [Territory Label] & " · ", "")
+    & "January to " & FORMAT([Last Sales Date], "mmmm yyyy", "en-US") & "</div>"
+    & "<div style='font-size:12px;margin-top:6px;'>"
+    & IF(ABS(Actual) >= 999500, FORMAT(Actual / 1000000, "$#,0.0", "en-US") & "M", FORMAT(Actual / 1000, "$#,0", "en-US") & "K")
+    & " actual vs "
+    & IF(ABS(TargetToDate) >= 999500, FORMAT(TargetToDate / 1000000, "$#,0.0", "en-US") & "M", FORMAT(TargetToDate / 1000, "$#,0", "en-US") & "K")
+    & " target <span style='display:inline-block;padding:1px 8px;border-radius:10px;background:" & PillBg & ";color:" & PillText & ";'>"
+    & IF(ABS(Gap) >= 999500, FORMAT(Gap / 1000000, "+$#,0.0;−$#,0.0", "en-US") & "M", FORMAT(Gap / 1000, "+$#,0;−$#,0", "en-US") & "K")
+    & " (" & FORMAT(GapPct, "+0.0%;−0.0%", "en-US") & ")</span></div>"
+    & "</div>"
+
+// HTML takeaways box for the Store detail page: for a lost store, when it stopped ordering and what it bought before; for a new store, what it bought and its largest family; otherwise sales and change, the family that fell and grew most, and in how many of the 12 months sales were below the same month a year earlier.
+Store Takeaways =
+VAR StoreName = SELECTEDVALUE(dim_store[store_name])
+VAR StatusLabel = [Account Status]
+VAR WindowEnd = [Account Window End]
+VAR WindowStart = EDATE(WindowEnd, -12) + 1
+VAR SalesNow = [Net Sales R12M]
+VAR SalesPrior = [Net Sales Prior R12M]
+VAR TotalChange = [Account Sales Change]
+VAR Families =
+    ADDCOLUMNS(
+        VALUES(dim_item[category_family]),
+        "@Chg", [Account Sales Change],
+        "@Now", [Net Sales R12M],
+        "@Prior", [Net Sales Prior R12M]
+    )
+VAR Worst = TOPN(1, Families, [@Chg], ASC)
+VAR WorstName = MAXX(Worst, dim_item[category_family])
+VAR WorstChg = MAXX(Worst, [@Chg])
+VAR Best = TOPN(1, Families, [@Chg], DESC)
+VAR BestName = MAXX(Best, dim_item[category_family])
+VAR BestChg = MAXX(Best, [@Chg])
+VAR TopNow = TOPN(1, Families, [@Now], DESC)
+VAR TopPrior = TOPN(1, Families, [@Prior], DESC)
+VAR Months =
+    ADDCOLUMNS(
+        CALCULATETABLE(VALUES(dim_date[Year Month Number]), REMOVEFILTERS(dim_date), DATESBETWEEN(dim_date[Date], WindowStart, WindowEnd)),
+        "@Now", VAR YM = dim_date[Year Month Number] RETURN CALCULATE([Net Sales], REMOVEFILTERS(dim_date), dim_date[Year Month Number] = YM),
+        "@LY", VAR YM = dim_date[Year Month Number] RETURN CALCULATE([Net Sales LY], REMOVEFILTERS(dim_date), dim_date[Year Month Number] = YM)
+    )
+VAR MonthsDown = COUNTROWS(FILTER(Months, [@Now] < [@LY]))
+VAR Body =
+    SWITCH(
+        StatusLabel,
+        "Lost",
+            StoreName & " has not ordered since " & FORMAT([Last Order Date], "d mmmm yyyy", "en-US") & ". In the 12 months before that it bought "
+            & IF(ABS(SalesPrior) >= 999500, FORMAT(SalesPrior / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesPrior / 1000, "$#,0", "en-US") & "K") & ", most of it " & MAXX(TopPrior, dim_item[category_family]) & " ("
+            & IF(ABS(MAXX(TopPrior, [@Prior])) >= 999500, FORMAT(MAXX(TopPrior, [@Prior]) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(MAXX(TopPrior, [@Prior]) / 1000, "$#,0", "en-US") & "K") & ").",
+        "New",
+            StoreName & " is a new account: it bought " & IF(ABS(SalesNow) >= 999500, FORMAT(SalesNow / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesNow / 1000, "$#,0", "en-US") & "K") & " in the 12 months to "
+            & FORMAT(WindowEnd, "mmmm yyyy", "en-US") & " and nothing in the 12 months before. Its largest family is "
+            & MAXX(TopNow, dim_item[category_family]) & " (" & IF(ABS(MAXX(TopNow, [@Now])) >= 999500, FORMAT(MAXX(TopNow, [@Now]) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(MAXX(TopNow, [@Now]) / 1000, "$#,0", "en-US") & "K") & ").",
+        StoreName & " bought " & IF(ABS(SalesNow) >= 999500, FORMAT(SalesNow / 1000000, "$#,0.0", "en-US") & "M", FORMAT(SalesNow / 1000, "$#,0", "en-US") & "K") & " of Diageo in the 12 months to " & FORMAT(WindowEnd, "mmmm yyyy", "en-US") & ", "
+            & IF(ABS(TotalChange) >= 999500, FORMAT(ABS(TotalChange) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(TotalChange) / 1000, "$#,0", "en-US") & "K") & " (" & FORMAT(ABS([Account Sales Change %]), "0.0%", "en-US") & ")"
+            & IF(TotalChange < 0, " less", " more") & " than a year earlier. "
+            & IF(
+                WorstChg < 0,
+                WorstName & " fell the most, by " & IF(ABS(WorstChg) >= 999500, FORMAT(ABS(WorstChg) / 1000000, "$#,0.0", "en-US") & "M", FORMAT(ABS(WorstChg) / 1000, "$#,0", "en-US") & "K")
+                    & IF(
+                        TotalChange < 0,
+                        IF(DIVIDE(WorstChg, TotalChange) > 1, ", more than the whole drop", " (" & FORMAT(DIVIDE(WorstChg, TotalChange), "0%", "en-US") & " of the drop)"),
+                        ""
+                    )
+                    & IF(BestChg > 0, "; " & BestName & " grew the most, by " & IF(ABS(BestChg) >= 999500, FORMAT(BestChg / 1000000, "$#,0.0", "en-US") & "M", FORMAT(BestChg / 1000, "$#,0", "en-US") & "K"), "") & ". ",
+                "No family fell. "
+            )
+            & "Sales were below the same month a year earlier in " & MonthsDown & " of the " & COUNTROWS(Months) & " months."
+    )
+RETURN
+    IF(
+        HASONEVALUE(dim_store[store_number]),
+        "<div style='font-family:Segoe UI;color:#E9EDF0;padding:14px 18px;'>"
+        & "<div style='font-size:15px;font-weight:600;'>What this means</div>"
+        & "<div style='font-size:15px;line-height:1.5;margin-top:6px;'>" & Body & "</div>"
+        & "<div style='font-size:12px;color:#9AA5AD;margin-top:8px;'>Rolling 12 months to " & FORMAT(WindowEnd, "mmmm yyyy", "en-US")
+        & " compared with the 12 months before. The chart compares each month with the same month a year earlier.</div>"
+        & "</div>"
+    )
+
+====================================================================================================
+CALCULATED TABLES
+====================================================================================================
+
+// Date table, marked as the date table on [Date]. Runs to 31 Dec 2026 so May to December 2026 can carry targets.
+// Month is sorted by Month Number, Year Month by Year Month Number.
+dim_date =
+ADDCOLUMNS(
+    CALENDAR(DATE(2023, 1, 1), DATE(2026, 12, 31)),
+    "Year", YEAR([Date]),
+    "Quarter", "Q" & QUARTER([Date]),
+    "Month Number", MONTH([Date]),
+    "Month", FORMAT([Date], "MMM", "en-US"),
+    "Year Month Number", YEAR([Date]) * 100 + MONTH([Date]),
+    "Year Month", FORMAT([Date], "MMM yyyy", "en-US")
+)
+
+// Helper table for the account bridge waterfall (Accounts page). Step is sorted by Step Order; the waterfall's Total bar is the latest 12 months.
+Account Bridge Steps =
+DATATABLE(
+    "Step", STRING,
+    "Step Order", INTEGER,
+    {
+        {"Prior 12 months", 1},
+        {"Lost accounts", 2},
+        {"New accounts", 3},
+        {"Retained accounts' change", 4}
+    }
+)
+
+// Field parameter behind the "View the gap by" buttons on the Gap page (created with Modeling > New parameter > Fields).
+View Gap By =
+{
+    ("Family", NAMEOF('dim_item'[category_family]), 0),
+    ("Category", NAMEOF('dim_item'[Category]), 1),
+    ("County", NAMEOF('dim_store'[County Name]), 2)
+}
